@@ -241,7 +241,11 @@ export async function buildClaudeDesktopState(config: OcxConfig, stored?: OcxCla
       ...(typeof model.contextWindow === "number" ? { contextWindow: model.contextWindow } : {}),
     })),
   ];
-  const profile = reconcileDesktopProfile(stored ?? config.claudeCode?.desktopProfile, profileModels);
+  const profile = reconcileDesktopProfile(
+    stored ?? config.claudeCode?.desktopProfile,
+    profileModels,
+    { skipAutoFill: !!(stored ?? config.claudeCode?.desktopProfile) },
+  );
   if (config.claudeCode?.desktopNativeModels === false) {
     for (const route of Object.keys(profile.assignments)) {
       if (route.startsWith("native/")) delete profile.assignments[route];

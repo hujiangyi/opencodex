@@ -78,7 +78,7 @@ describe("Claude Desktop profile", () => {
     const full = reconcileDesktopProfile(emptyDesktopProfile(), encoded);
     const snapshot = structuredClone(full);
     expect(Object.keys(full.assignments)).toHaveLength(365);
-    expect(() => reconcileDesktopProfile(full, [...encoded, { route: "test/overflow", label: "Overflow" }])).toThrow("365 encoded date slots");
+    expect(() => reconcileDesktopProfile(full, [...encoded, { route: "test/overflow", label: "Overflow" }], { skipAutoFill: false })).toThrow("365 encoded date slots");
     expect(full).toEqual(snapshot);
   });
 
@@ -138,6 +138,28 @@ describe("Claude Desktop profile", () => {
     test("genuinely unknown fields are still rejected", () => {
       expect(() => parseDesktopProfile({ ...seeded(), bogusField: "x" }))
         .toThrow('unknown field "bogusField"');
+    });
+  });
+
+  describe("skipAutoFill option", () => {
+    test("skips auto-filling new models when existing assignments exist by default", () => {
+      const base = reconcileDesktopProfile(undefined, [models[0]!]);
+      expect(Object.keys(base.assignments)).toEqual([models[0]!.route]);
+
+      const updated = reconcileDesktopProfile(base, models);
+      expect(Object.keys(updated.assignments)).toEqual([models[0]!.route]);
+    });
+
+    test("auto-fills new models when skipAutoFill is explicitly false", () => {
+      const base = reconcileDesktopProfile(undefined, [models[0]!]);
+      const updated = reconcileDesktopProfile(base, models, { skipAutoFill: false });
+      expect(Object.keys(updated.assignments).sort()).toEqual(models.map(m => m.route).sort());
+    });
+
+    test("skips auto-filling when skipAutoFill is explicitly true even on empty profile", () => {
+      const empty = emptyDesktopProfile();
+      const updated = reconcileDesktopProfile(empty, models, { skipAutoFill: true });
+      expect(Object.keys(updated.assignments)).toEqual([]);
     });
   });
 });

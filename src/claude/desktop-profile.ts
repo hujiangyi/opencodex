@@ -171,17 +171,21 @@ function allocateAlias(route: string, used: Set<string>): string {
 export function reconcileDesktopProfile(
   stored: unknown,
   models: readonly DesktopProfileModel[],
+  options?: { skipAutoFill?: boolean },
 ): DesktopProfile {
   const profile = stored === undefined || stored === null ? emptyDesktopProfile() : parseDesktopProfile(stored);
   const assignments: DesktopProfile["assignments"] = Object.fromEntries(
     Object.entries(profile.assignments).map(([route, assignment]) => [route, { ...assignment }]),
   );
   const used = new Set(Object.values(assignments).map(value => value.alias));
-  for (const model of [...models].sort((a, b) => a.route.localeCompare(b.route))) {
-    if (assignments[model.route]) continue;
-    const alias = allocateAlias(model.route, used);
-    used.add(alias);
-    assignments[model.route] = { family: "opus", alias };
+  const shouldSkip = options?.skipAutoFill ?? (Object.keys(assignments).length > 0);
+  if (!shouldSkip) {
+    for (const model of [...models].sort((a, b) => a.route.localeCompare(b.route))) {
+      if (assignments[model.route]) continue;
+      const alias = allocateAlias(model.route, used);
+      used.add(alias);
+      assignments[model.route] = { family: "opus", alias };
+    }
   }
   const defaults = { ...profile.defaults };
   for (const family of DESKTOP_FAMILIES) {
