@@ -1435,6 +1435,41 @@ export async function handleCodexAuthAPI(
     return jsonResponse({ ok: true, ...catalogRefresh });
   }
 
+  /**
+   * 操作员对一个受管理账号池凭据发起的续期。刻意绕过“仍有效”的快速返回路径，
+   * 让控制台无需发送模型请求或改变账号选择，也能验证刷新凭据是否可用。
+   */
+  if (url.pathname === "/api/codex-auth/accounts/refresh-token" && req.method === "POST") {
+    const body = await req.json().catch(() => ({})) as { id?: unknown };
+    const id = typeof body.id === "string" ? body.id.trim() : "";
+    if (id === MAIN_CODEX_ACCOUNT_ID) {
+      return jsonResponse({ error: "The main Codex App login is refreshed by Codex itself" }, 400);
+    }
+    if (!isValidCodexAccountId(id)) return jsonResponse({ error: "Invalid account id format" }, 400);
+    const runtimeConfig = getRuntimeConfig(config);
+    if (!configuredPoolAccount(runtimeConfig, id)) return jsonResponse({ error: "Account not found" }, 404);
+    if (!getCodexAccountCredential(id)) return jsonResponse({ error: "Account has no stored credential", code: "reauth_required" }, 409);
+    try {
+      const refreshed = await getValidCodexToken(id, { forceRefresh: true });
+      // 授权交换成功说明该账号池凭据可再次使用；虽不等同于模型预热，但足以清除本地过期的重新认证隔离状态。
+      clearAccountNeedsReauth(id);
+      return jsonResponse({ ok: true, id, generation: refreshed.generation, refreshedAt: Date.now() });
+    } catch (error) {
+      if (error instanceof TokenRefreshError) {
+        return jsonResponse({ error: "Token refresh failed; reauthenticate the account", code: "reauth_required" }, 401);
+      }
+      if (error instanceof CodexCredentialRefreshBusyError || error instanceof CodexCredentialRefreshStaleError) {
+        const response = jsonResponse({ error: "Token refresh is busy; retry shortly", code: "refresh_busy" }, 503);
+        response.headers.set("Retry-After", "1");
+        return response;
+      }
+      if (error instanceof CodexCredentialGenerationConflictError || error instanceof CodexCredentialRefreshLockTimeoutError) {
+        return jsonResponse({ error: "Account changed while refreshing; retry shortly", code: "refresh_conflict" }, 409);
+      }
+      return jsonResponse({ error: "Token refresh request failed; retry shortly", code: "refresh_failed" }, 502);
+    }
+  }
+
   if (url.pathname === "/api/codex-auth/accounts/alias" && req.method === "PUT") {
     const body = await req.json().catch(() => ({})) as { id?: unknown; alias?: unknown };
     const id = typeof body.id === "string" ? body.id.trim() : "";

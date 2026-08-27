@@ -86,6 +86,8 @@ export interface CodexAccountPoolController {
   switchingId: string | null;
   pauseUpdatingId: string | null;
   priorityUpdatingId: string | null;
+  /** 当前由控制台强制续期的账号池凭据。 */
+  refreshingCredentialId: string | null;
   pausingExhausted: boolean;
   activeNeedsReauth: boolean;
   /**
@@ -100,6 +102,8 @@ export interface CodexAccountPoolController {
   setAccountPaused(id: string, paused: boolean): Promise<CodexAccountActionResult>;
   /** `null` resets the account to the default order. Accepts the `__main__` sentinel. */
   setAccountPriority(id: string, priority: number | null): Promise<CodexAccountActionResult>;
+  /** 不发送模型请求，仅强制续期一个受管理的账号池凭据。 */
+  refreshAccountToken(id: string): Promise<CodexAccountActionResult>;
   pauseExhaustedAccounts(): Promise<CodexAccountActionResult<{ pausedCount: number }>>;
   saveAlias(id: string, alias: string): Promise<CodexAccountActionResult>;
   removeAccount(id: string): Promise<CodexAccountActionResult<CodexAccountMutationCompletion>>;
@@ -147,6 +151,7 @@ export function useCodexAccountPool(apiBase: string, enabled = true): CodexAccou
   const [switchingId, setSwitchingId] = useState<string | null>(null);
   const [pauseUpdatingId, setPauseUpdatingId] = useState<string | null>(null);
   const [priorityUpdatingId, setPriorityUpdatingId] = useState<string | null>(null);
+  const [refreshingCredentialId, setRefreshingCredentialId] = useState<string | null>(null);
   const [pausingExhausted, setPausingExhausted] = useState(false);
   const [activePinnedId, setActivePinnedId] = useState<string | null>(null);
   // A counter, not a boolean: the initial load, the 30s poll, quota-fill retries and explicit
@@ -183,6 +188,7 @@ export function useCodexAccountPool(apiBase: string, enabled = true): CodexAccou
   // Its own gate, deliberately not the pause one: re-ordering one account and pausing
   // another are independent writes, and a shared ref would make either reject the other.
   const priorityMutationRef = useRef<{ accountId: string } | null>(null);
+  const credentialRefreshRef = useRef<string | null>(null);
 
   const subscribeLoadObserver = useCallback((observer: CodexAccountLoadObserver) => {
     observersRef.current!.add(observer);
@@ -491,6 +497,28 @@ export function useCodexAccountPool(apiBase: string, enabled = true): CodexAccou
     }
   }, [apiBase, load]);
 
+  const refreshAccountToken = useCallback(async (id: string) => {
+    if (credentialRefreshRef.current) return { ok: false, reason: "busy" } as const;
+    credentialRefreshRef.current = id;
+    setRefreshingCredentialId(id);
+    try {
+      const response = await fetch(`${apiBase}/api/codex-auth/accounts/refresh-token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+      if (!response.ok) return { ok: false, reason: "request" } as const;
+      // 成功后重新读取账号状态，避免过期的重新认证标记继续隔离已成功续期的账号。
+      void load();
+      return { ok: true } as const;
+    } catch {
+      return { ok: false, reason: "request" } as const;
+    } finally {
+      credentialRefreshRef.current = null;
+      setRefreshingCredentialId(null);
+    }
+  }, [apiBase, load]);
+
   const pauseExhaustedAccounts = useCallback(async () => {
     if (pauseMutationRef.current) return { ok: false, reason: "busy" } as const;
     pauseMutationRef.current = "bulk";
@@ -577,6 +605,7 @@ export function useCodexAccountPool(apiBase: string, enabled = true): CodexAccou
     switchingId,
     pauseUpdatingId,
     priorityUpdatingId,
+    refreshingCredentialId,
     pausingExhausted,
     activeNeedsReauth,
     activePinnedId,
@@ -584,6 +613,7 @@ export function useCodexAccountPool(apiBase: string, enabled = true): CodexAccou
     switchAccount,
     setAccountPaused,
     setAccountPriority,
+    refreshAccountToken,
     pauseExhaustedAccounts,
     saveAlias,
     removeAccount,

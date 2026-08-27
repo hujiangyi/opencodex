@@ -30,6 +30,8 @@ export function CodexAccountPoolCards({
   onPriorityChange,
   priorityUpdatingId,
   switchingId,
+  refreshingCredentialId,
+  onRefreshToken,
   pinnedId = null,
   onReauth,
   onEditAlias,
@@ -51,6 +53,8 @@ export function CodexAccountPoolCards({
   priorityUpdatingId: string | null;
   /** In-flight manual switch, which writes the same pin an order write clears. */
   switchingId: string | null;
+  refreshingCredentialId: string | null;
+  onRefreshToken: (account: CodexAccountEntry) => void;
   /**
    * The account an operator pinned by hand, which is not always the selected one: under
    * round-robin and fill-first the pin caps selection at its own tier while the cursor
@@ -115,6 +119,15 @@ export function CodexAccountPoolCards({
                 <span aria-live="polite">{doctorCopyButtonLabel(t, doctorCopyOutcomeFor?.(a.id))}</span>
               </button>
             )}
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm codex-auth-action-btn"
+              onClick={() => onRefreshToken(a)}
+              disabled={!a.hasCredential || refreshingCredentialId !== null}
+              title={!a.hasCredential ? t("codexAuth.tokenRefreshUnavailable") : undefined}
+            >
+              {refreshingCredentialId === a.id ? t("codexAuth.tokenRefreshing") : t("codexAuth.tokenRefresh")}
+            </button>
             <button
               type="button"
               className="btn btn-sm btn-ghost codex-auth-action-btn"

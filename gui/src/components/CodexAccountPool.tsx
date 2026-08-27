@@ -63,7 +63,18 @@ export default function CodexAccountPool({ apiBase, accountModeState = null, ban
   // but stays inert (no load, no polling) whenever a shared controller was injected.
   const ownController = useCodexAccountPool(apiBase, !injectedController);
   const controller = injectedController ?? ownController;
-  const { accounts, activeId, loadState, switchingId, pauseUpdatingId, priorityUpdatingId, pausingExhausted, activePinnedId, load } = controller;
+  const {
+    accounts,
+    activeId,
+    loadState,
+    switchingId,
+    pauseUpdatingId,
+    priorityUpdatingId,
+    refreshingCredentialId,
+    pausingExhausted,
+    activePinnedId,
+    load,
+  } = controller;
   const [confirm, setConfirm] = useState<CodexAccountEntry | null>(null);
   const [showAdd, setShowAdd] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -228,6 +239,17 @@ export default function CodexAccountPool({ apiBase, accountModeState = null, ban
     }
   };
 
+  const refreshAccountToken = async (account: CodexAccountEntry) => {
+    const result = await controller.refreshAccountToken(account.id);
+    if (!result.ok && result.reason === "busy") return;
+    showActionFeedback(
+      t(result.ok ? "codexAuth.tokenRefreshSucceeded" : "codexAuth.tokenRefreshFailed", {
+        email: account.alias ?? account.email,
+      }),
+      result.ok ? "ok" : "err",
+    );
+  };
+
   const pauseExhausted = async () => {
     const result = await controller.pauseExhaustedAccounts();
     if (!result.ok && result.reason === "busy") return;
@@ -357,6 +379,8 @@ export default function CodexAccountPool({ apiBase, accountModeState = null, ban
             onPriorityChange={(entry, priority) => { void changePriority(entry, priority); }}
             priorityUpdatingId={priorityUpdatingId}
             switchingId={switchingId}
+            refreshingCredentialId={refreshingCredentialId}
+            onRefreshToken={refreshAccountToken}
             pinnedId={activePinnedId}
             onReauth={openReauth}
             onEditAlias={editAlias}

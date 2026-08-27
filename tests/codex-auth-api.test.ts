@@ -3435,6 +3435,40 @@ describe("codex-auth API", () => {
     expect(config.activeCodexAccountId).toBe("work");
   });
 
+  test("POST /api/codex-auth/accounts/refresh-token force-refreshes one pool credential", async () => {
+    const config = makeConfig();
+    seedPoolAccount(config, {
+      id: "renew-now",
+      email: "renew-now@example.test",
+      accessToken: "still-live",
+      refreshToken: "refresh-before-force",
+      expiresAt: Date.now() + 3600_000,
+    });
+    markAccountNeedsReauth("renew-now");
+    let tokenRequests = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      expect(String(input)).toBe("https://auth.openai.com/oauth/token");
+      tokenRequests += 1;
+      return Response.json({ access_token: "renewed-access", refresh_token: "renewed-refresh", expires_in: 3600 });
+    }) as typeof fetch;
+    const req = new Request("http://localhost/api/codex-auth/accounts/refresh-token", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: "renew-now" }),
+    });
+
+    const resp = await handleCodexAuthAPI(req, new URL(req.url), config);
+
+    expect(resp!.status).toBe(200);
+    expect(await resp!.json()).toMatchObject({ ok: true, id: "renew-now" });
+    expect(tokenRequests).toBe(1);
+    expect(getCodexAccountCredential("renew-now")).toMatchObject({
+      accessToken: "renewed-access",
+      refreshToken: "renewed-refresh",
+    });
+    expect(isAccountNeedsReauth("renew-now")).toBe(false);
+  });
+
   test("PUT /api/codex-auth/accounts/alias preserves the dedicated main-account error", async () => {
     const req = new Request("http://localhost/api/codex-auth/accounts/alias", {
       method: "PUT",

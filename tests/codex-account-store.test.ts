@@ -118,6 +118,34 @@ describe("codex-account-store CRUD", () => {
     expect(result.generation).toBe(1);
   });
 
+  test("forceRefresh exchanges a still-live pool credential", async () => {
+    const { saveCodexAccountCredential, getCodexAccountCredential, getValidCodexToken } = await import("../src/codex/account-store");
+    saveCodexAccountCredential("force-refresh", {
+      accessToken: "still-live",
+      refreshToken: "refresh-before-force",
+      expiresAt: Date.now() + 3600_000,
+      chatgptAccountId: "force-account",
+    });
+    const originalFetch = globalThis.fetch;
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls += 1;
+      return Response.json({ access_token: "forced-access", refresh_token: "forced-refresh", expires_in: 3600 });
+    }) as typeof fetch;
+
+    try {
+      const result = await getValidCodexToken("force-refresh", { forceRefresh: true });
+      expect(calls).toBe(1);
+      expect(result.accessToken).toBe("forced-access");
+      expect(getCodexAccountCredential("force-refresh")).toMatchObject({
+        accessToken: "forced-access",
+        refreshToken: "forced-refresh",
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   test("getValidCodexToken throws when account not found", async () => {
     const { getValidCodexToken } = await import("../src/codex/account-store");
     try {

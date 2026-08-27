@@ -287,6 +287,10 @@ function withCredentialMutationLockSync<T>(fn: () => T): T {
 
 type CodexTokenResult = { accessToken: string; chatgptAccountId: string; generation: number };
 type CodexRefreshResult = CodexTokenResult & { credential?: CodexAccountCredentials };
+export interface GetValidCodexTokenOptions {
+  /** 忽略仍有效的访问令牌，立即使用已存储的刷新凭据换取新令牌。 */
+  forceRefresh?: boolean;
+}
 const MAX_CODEX_REFRESH_FLIGHTS = 32;
 const CODEX_REFRESH_FLIGHT_STALE_MS = 120_000;
 interface RefreshFlight {
@@ -399,14 +403,18 @@ async function notePlanFromRefreshedAccessToken(
   }
 }
 
-export async function getValidCodexToken(id: string): Promise<CodexTokenResult> {
+export async function getValidCodexToken(
+  id: string,
+  options: GetValidCodexTokenOptions = {},
+): Promise<CodexTokenResult> {
+  const forceRefresh = options.forceRefresh === true;
   const record = readCodexAccountRecord(id);
   const cred = record?.deletedAt == null ? record?.credential : undefined;
   if (!record || !cred) throw new Error("Codex account credential is unavailable; reauthenticate the account.");
   const refreshGrantFingerprint = recordGrantFingerprint(record);
   if (!refreshGrantFingerprint) throw new Error("Codex account credential is unavailable; reauthenticate the account.");
 
-  if (cred.expiresAt > Date.now() + REFRESH_SKEW_MS) {
+  if (!forceRefresh && cred.expiresAt > Date.now() + REFRESH_SKEW_MS) {
     return { accessToken: cred.accessToken, chatgptAccountId: cred.chatgptAccountId, generation: record.generation };
   }
 
@@ -436,7 +444,7 @@ export async function getValidCodexToken(id: string): Promise<CodexTokenResult> 
           generation,
         };
       }
-      return getValidCodexToken(id);
+      return getValidCodexToken(id, options);
     }
   }
 
@@ -453,7 +461,7 @@ export async function getValidCodexToken(id: string): Promise<CodexTokenResult> 
     const startGeneration = lockedRecord.generation;
     const lockedRefreshGrantFingerprint = recordGrantFingerprint(lockedRecord);
     if (lockedRefreshGrantFingerprint !== refreshGrantFingerprint) {
-      if (lockedCred.expiresAt > Date.now() + REFRESH_SKEW_MS) {
+      if (!forceRefresh && lockedCred.expiresAt > Date.now() + REFRESH_SKEW_MS) {
         return {
           accessToken: lockedCred.accessToken,
           chatgptAccountId: lockedCred.chatgptAccountId,
@@ -463,7 +471,7 @@ export async function getValidCodexToken(id: string): Promise<CodexTokenResult> 
       }
       throw new CodexCredentialGenerationConflictError();
     }
-    if (lockedCred.expiresAt > Date.now() + REFRESH_SKEW_MS) {
+    if (!forceRefresh && lockedCred.expiresAt > Date.now() + REFRESH_SKEW_MS) {
       return {
         accessToken: lockedCred.accessToken,
         chatgptAccountId: lockedCred.chatgptAccountId,
@@ -471,7 +479,7 @@ export async function getValidCodexToken(id: string): Promise<CodexTokenResult> 
         credential: lockedCred,
       };
     }
-    const sameGrantFreshCredential = findFreshCredentialForGrant(refreshGrantFingerprint, id);
+    const sameGrantFreshCredential = forceRefresh ? null : findFreshCredentialForGrant(refreshGrantFingerprint, id);
     if (sameGrantFreshCredential) {
       if (!saveCodexAccountCredentialIfGeneration(id, startGeneration, sameGrantFreshCredential)) {
         throw new CodexCredentialGenerationConflictError();
