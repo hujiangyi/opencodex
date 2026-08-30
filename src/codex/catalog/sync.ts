@@ -348,7 +348,12 @@ export function deriveEntry(
       applyCatalogModelMetadata(e, model);
       if (model?.catalogKind) e.opencodex_catalog_kind = model.catalogKind;
     } else {
-      applyNativeOpenAiContextOverride(e, contextCap);
+      // Apply context override for both openai and crs providers' gpt-5.6 models
+      if ((model?.provider === "openai" || model?.provider === "crs") && isGpt56NativeSlug(slug)) {
+        applyNativeOpenAiContextOverride(e);
+      } else {
+        applyNativeOpenAiContextOverride(e, contextCap);
+      }
       if (isGpt56NativeSlug(slug)) ensureGpt56ReasoningLevels(e);
       else ensureUltraReasoningLevel(e);
      // Non-5.6 natives (5.5, 5.4, 5.4-mini, spark) do not support responses-lite;
@@ -394,7 +399,7 @@ export function deriveEntry(
   if (model && isRouted) applyCatalogMetadata(entry, model.provider, model.id, model.contextCap);
   applyCatalogModelMetadata(entry, model);
   if (model?.catalogKind) entry.opencodex_catalog_kind = model.catalogKind;
-  if (!isRouted) applyNativeOpenAiContextOverride(entry, contextCap);
+  if (!isRouted || (model?.provider === "crs" && isGpt56NativeSlug(slug))) applyNativeOpenAiContextOverride(entry, contextCap);
   return ensureStrictCatalogFields(normalizeServiceTiers(entry), {
     preserveExactInputModalities: preserveExact,
     isRouted,
